@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ORCAS — Equity &amp; Compounding Lab</title>
+<meta name="claude:search" content="A self-contained trading calculator with two tabs: a Monte-Carlo Equity Curve Simulator (win probability, win/loss ratio, risk per trade, trades, lines, a ruin/blow-up level, with Kelly, expectation, drawdown, ruin count and streak stats, a plotted chart with a hover readout of any line's value at any trade) and a Compounding Calculator with a per-period table. Works offline, no dependencies.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#202427">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Equity Lab">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<style>
+  :root{
+    --bg:#f4f5f3;--panel:#ffffff;--ink:#1f2529;--muted:#6b747b;--line:#e2e5e1;
+    --charcoal:#202427;--teal:#2f6f76;--teal-d:#265a60;--silver:#c3c8cd;--red:#c0392b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:15px}
+  header{background:var(--charcoal);color:#eef0f1;padding:.9rem 1.2rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+  header h1{font-size:1.05rem;margin:0;letter-spacing:.06em;font-weight:700;color:var(--silver)}
+  header .sub{color:#8e969c;font-size:.8rem}
+  .tabs{display:flex;gap:.4rem;background:var(--charcoal);padding:0 1.2rem;border-bottom:1px solid #333}
+  .tabs button{background:transparent;border:0;color:#9aa1a7;padding:.75rem 1.1rem;font-size:.92rem;font-weight:600;cursor:pointer;border-bottom:3px solid transparent}
+  .tabs button.active{color:#fff;border-bottom-color:var(--teal)}
+  .wrap{max-width:1180px;margin:0 auto;padding:1.2rem}
+  .tool{display:none}.tool.active{display:block}
+  .grid{display:grid;grid-template-columns:300px 1fr;gap:1.2rem}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1.1rem}
+  .card h2{font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 .9rem}
+  .fld{margin:0 0 .8rem}
+  .fld label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:.25rem}
+  .fld input,.fld select{width:100%;padding:.5rem .6rem;border:1px solid var(--line);border-radius:7px;font-size:.95rem;background:#fafbfa;color:var(--ink)}
+  .row2{display:flex;gap:.5rem}.row2>*{flex:1}
+  .btn{width:100%;padding:.7rem;border:0;border-radius:8px;background:var(--teal);color:#fff;font-weight:700;font-size:.95rem;cursor:pointer;letter-spacing:.02em}
+  .btn:hover{background:var(--teal-d)}
+  .btn.ghost{background:transparent;color:var(--teal);border:1px solid var(--line);margin-top:.5rem}
+  canvas{width:100%;height:420px;display:block;background:#fff;border:1px solid var(--line);border-radius:8px;cursor:crosshair;touch-action:none}
+  table{width:100%;border-collapse:collapse;font-size:.9rem}
+  th,td{text-align:left;padding:.5rem .7rem;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;font-size:.78rem;letter-spacing:.03em;text-transform:uppercase}
+  td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+  .stats td:last-child{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+  .big{display:flex;gap:2.5rem;margin:.4rem 0 1rem;flex-wrap:wrap}
+  .big .v{font-size:1.9rem;font-weight:800;color:var(--teal)}
+  .big .k{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  .note{font-size:.78rem;color:var(--muted);margin-top:.6rem}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ORCAS &nbsp;Equity &amp; Compounding Lab</h1>
+  <span class="sub">Monte-Carlo equity curves &amp; compounding — runs entirely in your browser, offline.</span>
+</header>
+<div class="tabs">
+  <button id="tabEq" class="active" onclick="showTab('eq')">Equity Curve Simulator</button>
+  <button id="tabCo" onclick="showTab('co')">Compounding Calculator</button>
+</div>
+
+<div class="wrap">
+
+<!-- ================= EQUITY ================= -->
+<div id="eq" class="tool active">
+  <div class="grid">
+    <div class="card">
+      <h2>Inputs</h2>
+      <div class="fld"><label>Start Equity</label><input id="e_start" type="number" value="1000" step="100"></div>
+      <div class="fld"><label>Win Probability (%)</label><input id="e_win" type="number" value="80" min="0" max="100" step="1"></div>
+      <div class="fld"><label>Win / Loss Relation (reward : 1)</label><input id="e_ratio" type="number" value="3" step="0.1" min="0.1"></div>
+      <div class="fld"><label>Number of trades</label><input id="e_trades" type="number" value="20" min="1" step="1"></div>
+      <div class="fld"><label>Number of lines (runs)</label><input id="e_lines" type="number" value="5" min="1" max="500" step="1"></div>
+      <div class="fld"><label>Risk per trade</label>
+        <div class="row2">
+          <input id="e_risk" type="number" value="1" step="0.1" min="0">
+          <select id="e_riskUnit"><option value="pct">% of equity</option><option value="abs">fixed amount</option></select>
+        </div>
+      </div>
+      <div class="fld"><label>Ruin level (equity floor)</label><input id="e_ruin" type="number" value="0" step="50"></div>
+      <div class="fld"><label>Scale</label><select id="e_scale"><option value="normal">Normal</option><option value="log">Log</option></select></div>
+      <div class="fld"><label>Currency</label><select id="e_cur"><option>$</option><option>€</option><option>£</option></select></div>
+      <button class="btn" onclick="runEquity()">Start Simulation</button>
+      <button class="btn ghost" onclick="resetEquity()">Reset to default</button>
+      <p class="note">Hover the chart to read any line's equity at any trade. Each run is random (Monte Carlo) — click Start to resample.</p>
+    </div>
+    <div>
+      <canvas id="chart"></canvas>
+      <div class="card" style="margin-top:1.2rem">
+        <h2>Results</h2>
+        <table class="stats"><tbody id="e_stats"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= COMPOUNDING ================= -->
+<div id="co" class="tool">
+  <div class="grid">
+    <div class="card">
+      <h2>Inputs</h2>
+      <div class="fld"><label>Starting balance</label><input id="c_start" type="number" value="10000" step="100"></div>
+      <div class="fld"><label>Number of periods</label><input id="c_periods" type="number" value="12" min="1" step="1"></div>
+      <div class="fld"><label>Gain % per period</label><input id="c_gain" type="number" value="5" step="0.1"></div>
+      <button class="btn" onclick="runCompound()">Calculate</button>
+      <p class="note">Each period compounds on the previous ending balance.</p>
+    </div>
+    <div class="card">
+      <div class="big">
+        <div><div class="k">Ending balance</div><div class="v" id="c_end">—</div></div>
+        <div><div class="k">Total gain</div><div class="v" id="c_tot">—</div></div>
+      </div>
+      <table><thead><tr><th>#</th><th class="r">Starting balance</th><th class="r">Total gain</th><th class="r">Ending balance</th></tr></thead><tbody id="c_rows"></tbody></table>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script>
+var CUR="$";
+function money(v){return CUR+" "+Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
+function pct(v){return Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+"%";}
+var PAL=['#2f6f76','#c47f3a','#5a8f69','#8a6d9c','#4a79a8','#7a8b3d','#4b8c8c','#9c6d4f'];
+
+function showTab(t){
+  document.getElementById('eq').classList.toggle('active',t==='eq');
+  document.getElementById('co').classList.toggle('active',t==='co');
+  document.getElementById('tabEq').classList.toggle('active',t==='eq');
+  document.getElementById('tabCo').classList.toggle('active',t==='co');
+  if(t==='eq' && CHART) drawBase();
+}
+
+/* ---------- storage ---------- */
+function save(){try{localStorage.setItem('orcas_lab',JSON.stringify(readCfg()))}catch(e){}}
+function load(){try{var s=JSON.parse(localStorage.getItem('orcas_lab')||'null');if(!s)return;
+  set('e_start',s.start);set('e_win',s.winProb);set('e_ratio',s.ratio);set('e_trades',s.trades);
+  set('e_lines',s.lines);set('e_risk',s.risk);set('e_ruin',s.ruin);
+  document.getElementById('e_riskUnit').value=s.riskType;
+  document.getElementById('e_scale').value=s.scale;document.getElementById('e_cur').value=s.cur||'$';
+}catch(e){}}
+function set(id,v){if(v!==undefined&&v!==null)document.getElementById(id).value=v;}
+function val(id){return document.getElementById(id).value;}
+
+function readCfg(){
+  return {
+    start:+val('e_start'), winProb:+val('e_win'), ratio:+val('e_ratio'),
+    trades:Math.max(1,Math.round(+val('e_trades'))), lines:Math.max(1,Math.min(500,Math.round(+val('e_lines')))),
+    risk:+val('e_risk'), riskType:document.getElementById('e_riskUnit').value, ruin:+val('e_ruin'),
+    scale:document.getElementById('e_scale').value, cur:document.getElementById('e_cur').value
+  };
+}
+
+/* ---------- simulation ---------- */
+function simulate(c){
+  var lines=[];
+  for(var L=0;L<c.lines;L++){
+    var eq=c.start, peak=eq, maxDDabs=0, maxDDpct=0, minEq=eq, maxEq=eq;
+    var cw=0,cl=0,mw=0,ml=0, curve=[eq], busted=false;
+    for(var t=0;t<c.trades;t++){
+      var risk = c.riskType==='pct' ? eq*(c.risk/100) : c.risk;
+      if(Math.random() < c.winProb/100){ eq+=risk*c.ratio; cw++; cl=0; if(cw>mw)mw=cw; }
+      else { eq-=risk; cl++; cw=0; if(cl>ml)ml=cl; }
+      if(eq<=c.ruin) busted=true;
+      if(eq>peak)peak=eq;
+      var ddabs=peak-eq, ddpct=peak>0?ddabs/peak*100:0;
+      if(ddabs>maxDDabs)maxDDabs=ddabs; if(ddpct>maxDDpct)maxDDpct=ddpct;
+      if(eq<minEq)minEq=eq; if(eq>maxEq)maxEq=eq;
+      curve.push(eq);
+    }
+    lines.push({curve:curve,final:eq,ret:(eq/c.start-1)*100,retAbs:eq-c.start,maxDDabs:maxDDabs,maxDDpct:maxDDpct,minEq:minEq,maxEq:maxEq,mw:mw,ml:ml,busted:busted});
+  }
+  var avg=[];
+  for(var i=0;i<=c.trades;i++){var s=0;for(var l=0;l<lines.length;l++)s+=lines[l].curve[i];avg.push(s/lines.length);}
+  return {lines:lines,avg:avg};
+}
+
+function runEquity(){
+  var c=readCfg(); CUR=c.cur; save();
+  var r=simulate(c);
+  buildChart(r.lines,r.avg,c);
+  renderStats(r.lines,r.avg,c);
+}
+function resetEquity(){
+  set('e_start',1000);set('e_win',80);set('e_ratio',3);set('e_trades',20);set('e_lines',5);set('e_risk',1);set('e_ruin',0);
+  document.getElementById('e_riskUnit').value='pct';document.getElementById('e_scale').value='normal';
+  runEquity();
+}
+
+/* ---------- stats ---------- */
+function renderStats(lines,avg,c){
+  var W=c.winProb/100, R=c.ratio;
+  var kelly = W - (1-W)/R;
+  var expectation = W*R - (1-W);
+  var biggest=lines[0]; lines.forEach(function(l){if(l.maxDDpct>biggest.maxDDpct)biggest=l;});
+  var avgDD=0,avgRet=0,avgRetAbs=0,minEq=lines[0].minEq,maxEq=lines[0].maxEq,mw=0,ml=0,ruined=0;
+  lines.forEach(function(l){avgDD+=l.maxDDpct;avgRet+=l.ret;avgRetAbs+=l.retAbs;
+    if(l.minEq<minEq)minEq=l.minEq; if(l.maxEq>maxEq)maxEq=l.maxEq; if(l.mw>mw)mw=l.mw; if(l.ml>ml)ml=l.ml; if(l.busted)ruined++;});
+  var n=lines.length; avgDD/=n; avgRet/=n; avgRetAbs/=n;
+  var ronDD = biggest.maxDDabs>0 ? (avgRetAbs/biggest.maxDDabs) : 0;
+  var ruinPct = ruined/n*100;
+  var rows=[
+    ['Kelly', kelly.toFixed(2)],
+    ['Expectation (R)', expectation.toFixed(2)],
+    ['Ruin — lines busted (\u2264 '+money(c.ruin)+')', ruined+' of '+n+'  ('+ruinPct.toFixed(1)+'%)'],
+    ['Biggest max drawdown', pct(biggest.maxDDpct)+' ('+money(biggest.maxDDabs)+')'],
+    ['Avg. max drawdown', pct(avgDD)],
+    ['Min equity', money(minEq)],
+    ['Max equity', money(maxEq)],
+    ['Avg. performance', pct(avgRet)+' ('+money(avgRetAbs)+')'],
+    ['Return on max drawdown', ronDD.toFixed(2)],
+    ['Max consecutive winner', mw],
+    ['Max consecutive loser', ml]
+  ];
+  document.getElementById('e_stats').innerHTML = rows.map(function(r){
+    var busted = r[0].indexOf('Ruin')===0 && ruined>0;
+    return '<tr><td>'+r[0]+'</td><td'+(busted?' style="color:#c0392b"':'')+'>'+r[1]+'</td></tr>';
+  }).join('');
+}
+
+/* ---------- chart ---------- */
+var CHART=null;
+function buildChart(lines,avg,c){
+  var lo=Infinity,hi=-Infinity;
+  lines.forEach(function(l){l.curve.forEach(function(v){if(v<lo)lo=v;if(v>hi)hi=v;});});
+  avg.forEach(function(v){if(v<lo)lo=v;if(v>hi)hi=v;});
+  if(c.ruin<lo && isFinite(c.ruin)) lo=c.ruin;          // keep ruin line in view
+  if(c.scale==='log') lo=Math.max(lo,1e-6);
+  var pad=(hi-lo)*0.08||1; lo-=pad; hi+=pad;
+  var series=lines.map(function(l,i){return {curve:l.curve,color:l.busted?'#c0392b':PAL[i%PAL.length],busted:l.busted,label:'Line '+(i+1)};});
+  series.push({curve:avg,color:'#15181b',busted:false,label:'Avg',avg:true});
+  CHART={lines:lines,avg:avg,series:series,c:c,lo:lo,hi:hi};
+  drawBase();
+}
+function geom(){
+  var cv=document.getElementById('chart');
+  var W=cv.clientWidth,H=cv.clientHeight;
+  var PL=58,PR=16,PT=16,PB=30,pw=W-PL-PR,ph=H-PT-PB;
+  var C=CHART,c=C.c;
+  var tLo=c.scale==='log'?Math.log10(Math.max(C.lo,1e-6)):C.lo, tHi=c.scale==='log'?Math.log10(C.hi):C.hi;
+  return {cv:cv,W:W,H:H,PL:PL,PR:PR,PT:PT,PB:PB,pw:pw,ph:ph,tLo:tLo,tHi:tHi,
+    mapX:function(i){return PL+i/c.trades*pw;},
+    mapY:function(v){var t=c.scale==='log'?Math.log10(Math.max(v,1e-6)):v;return PT+ph-(t-tLo)/(tHi-tLo)*ph;},
+    invY:function(py){var t=tLo+(PT+ph-py)/ph*(tHi-tLo);return c.scale==='log'?Math.pow(10,t):t;}};
+}
+function drawBase(){
+  if(!CHART)return; var g=geom(),C=CHART,c=C.c;
+  var dpr=window.devicePixelRatio||1; g.cv.width=g.W*dpr; g.cv.height=g.H*dpr;
+  var x=g.cv.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,g.W,g.H);
+  x.font='11px system-ui'; x.textBaseline='middle';
+  for(var k=0;k<=5;k++){
+    var yy=g.PT+g.ph-k/5*g.ph; var val=c.scale==='log'?Math.pow(10,g.tLo+(g.tHi-g.tLo)*k/5):C.lo+(C.hi-C.lo)*k/5;
+    x.strokeStyle='#eceeec';x.beginPath();x.moveTo(g.PL,yy);x.lineTo(g.W-g.PR,yy);x.stroke();
+    x.fillStyle='#8a9299';x.textAlign='right';x.fillText(Math.round(val).toLocaleString(),g.PL-8,yy);
+  }
+  x.textAlign='center';x.textBaseline='top';
+  var step=Math.max(1,Math.round(c.trades/10));
+  for(var i=0;i<=c.trades;i+=step){x.fillStyle='#8a9299';x.fillText(i,g.mapX(i),g.H-g.PB+6);}
+  x.strokeStyle='#cfd4cf';x.beginPath();x.moveTo(g.PL,g.PT);x.lineTo(g.PL,g.PT+g.ph);x.lineTo(g.W-g.PR,g.PT+g.ph);x.stroke();
+  // ruin threshold line
+  if(c.ruin>=C.lo && c.ruin<=C.hi){
+    var ry=g.mapY(c.ruin); x.save();x.strokeStyle='#c0392b';x.globalAlpha=.6;x.setLineDash([6,4]);x.lineWidth=1.4;
+    x.beginPath();x.moveTo(g.PL,ry);x.lineTo(g.W-g.PR,ry);x.stroke();
+    x.setLineDash([]);x.globalAlpha=1;x.fillStyle='#c0392b';x.textAlign='left';x.textBaseline='bottom';
+    x.fillText('ruin '+CUR+Math.round(c.ruin),g.PL+6,ry-2);x.restore();
+  }
+  // lines (busted drawn on top, red)
+  C.series.forEach(function(s){
+    if(s.avg)return;
+    x.strokeStyle=s.color;x.globalAlpha=s.busted?0.95:0.8;x.lineWidth=s.busted?2:1.4;x.beginPath();
+    s.curve.forEach(function(v,i){var px=g.mapX(i),py=g.mapY(v);i?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();
+  });
+  x.globalAlpha=1;x.strokeStyle='#15181b';x.lineWidth=2.6;x.beginPath();
+  C.avg.forEach(function(v,i){var px=g.mapX(i),py=g.mapY(v);i?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();
+}
+function drawOverlay(px,py){
+  if(!CHART)return; drawBase(); var g=geom(),C=CHART,c=C.c;
+  if(px<g.PL||px>g.PL+g.pw||py<g.PT||py>g.PT+g.ph)return;
+  var i=Math.max(0,Math.min(c.trades,Math.round((px-g.PL)/g.pw*c.trades)));
+  var best=null,bd=Infinity;
+  C.series.forEach(function(s){var d=Math.abs(g.mapY(s.curve[i])-py);if(d<bd){bd=d;best=s;}});
+  var gx=g.mapX(i),gy=g.mapY(best.curve[i]);
+  var x=g.cv.getContext('2d');
+  // crosshair
+  x.save();x.strokeStyle='#b7bdc2';x.globalAlpha=.7;x.setLineDash([3,3]);x.lineWidth=1;
+  x.beginPath();x.moveTo(gx,g.PT);x.lineTo(gx,g.PT+g.ph);x.stroke();x.setLineDash([]);x.restore();
+  // marker
+  x.fillStyle=best.color;x.strokeStyle='#fff';x.lineWidth=2;
+  x.beginPath();x.arc(gx,gy,5,0,7);x.fill();x.stroke();
+  // readout box, lower-left
+  var label=best.label+'   #'+i+'   '+CUR+' '+best.curve[i].toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+  x.font='12px system-ui';x.textAlign='left';x.textBaseline='bottom';
+  var tw=x.measureText(label).width, bx=g.PL+8, by=g.PT+g.ph-8;
+  x.fillStyle='rgba(255,255,255,.92)';x.strokeStyle='#dfe3df';x.lineWidth=1;
+  x.beginPath();x.rect(bx-6,by-20,tw+12,24);x.fill();x.stroke();
+  x.fillStyle=best.color;x.fillText(label,bx,by);
+}
+(function(){var cv=document.getElementById('chart');
+  cv.addEventListener('mousemove',function(e){var r=cv.getBoundingClientRect();drawOverlay(e.clientX-r.left,e.clientY-r.top);});
+  cv.addEventListener('mouseleave',function(){drawBase();});
+  cv.addEventListener('touchmove',function(e){var r=cv.getBoundingClientRect();var t=e.touches[0];drawOverlay(t.clientX-r.left,t.clientY-r.top);e.preventDefault();},{passive:false});
+})();
+window.addEventListener('resize',function(){if(CHART&&document.getElementById('eq').classList.contains('active'))drawBase();});
+
+/* ---------- compounding ---------- */
+function runCompound(){
+  var start=+val('c_start'), periods=Math.max(1,Math.round(+val('c_periods'))), gain=+val('c_gain');
+  var bal=start, rows='';
+  for(var p=1;p<=periods;p++){
+    var s=bal; bal=bal*(1+gain/100);
+    var tot=(bal/start-1)*100;
+    rows+='<tr><td>'+p+'</td><td class="r">'+s.toLocaleString(undefined,{maximumFractionDigits:2})+'</td><td class="r">'+tot.toFixed(2)+'%</td><td class="r">'+bal.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+'</td></tr>';
+  }
+  document.getElementById('c_rows').innerHTML=rows;
+  document.getElementById('c_end').textContent=bal.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+  document.getElementById('c_tot').textContent=((bal/start-1)*100).toFixed(1)+'%';
+}
+
+/* ---------- init ---------- */
+load(); runEquity(); runCompound();
+</script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('./sw.js').catch(function(){});});}</script>
+</body>
+</html>
